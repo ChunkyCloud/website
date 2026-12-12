@@ -7,35 +7,51 @@ export type ClientOptions = {
 export type UserResponse = {
     id: number;
     displayName: string;
-    avatarUrl?: {
-        [key: string]: unknown;
-    };
+    avatarUrl: string | null;
+    credits: string;
 };
 
 export type UserNodeResponse = {
     id: number;
-    name?: string;
-    lastSeenAt?: string;
+    name?: string | null;
+    lastSeenAt?: string | null;
+    /**
+     * The software version running on this node.
+     */
+    version?: string | null;
+    /**
+     * Current samples per second, or null if no SPS was reported in the last 3 minutes.
+     */
+    currentSps: number | null;
+    status: 'online' | 'offline';
+    /**
+     * Whether an update is required for this node to continue rendering.
+     */
+    updateRequired: boolean;
 };
-
-export type JobStatus = 'draft' | 'queued' | 'running' | 'merge_pending' | 'merge_running' | 'completed' | 'aborted';
 
 export type Order = 'asc' | 'desc';
 
-export type UserJob = {
+export type CreditTransactionType = 'job_fee' | 'job_refund' | 'render_reward' | 'weekly_grant' | 'admin_adjustment';
+
+export type UserTransaction = {
     id: number;
-    status: JobStatus;
-    progress: number;
-    spp: number;
-    width: number;
-    height: number;
-    hasEmitterGrid: boolean;
-    createDump: boolean;
+    /**
+     * Signed credit balance change: charges are negative, rewards are positive
+     */
+    amount: string;
+    type: CreditTransactionType;
+    job?: {
+        id: number;
+    } | null;
+    task?: {
+        id: number;
+    } | null;
+    note: string | null;
+    details: {
+        [key: string]: unknown;
+    } | null;
     createdAt: string;
-    startedAt?: string;
-    finishedAt?: string;
-    abortedAt?: string;
-    thumbnailUrl?: string;
 };
 
 export type CurrentPage = {
@@ -48,13 +64,39 @@ export type PaginationInfo = {
     totalCount: number;
 };
 
-export type UserJobsResponse = {
-    data: Array<UserJob>;
+export type UserTransactionsResponse = {
+    data: Array<UserTransaction>;
     extra: PaginationInfo;
 };
 
-export type UrlResponse = {
-    url: string;
+export type RenderJobEventType = 'task_assigned' | 'task_started' | 'task_completed' | 'task_requeued' | 'task_failed' | 'job_queued' | 'job_completed' | 'job_cancelled';
+
+export type RenderJobEventVisibility = 'user' | 'admin';
+
+export type UserJobHistoryEvent = {
+    id: number;
+    type: RenderJobEventType;
+    visibility: RenderJobEventVisibility;
+    job?: {
+        id: number;
+    };
+    task?: {
+        id: number;
+    } | null;
+    node?: {
+        id: number;
+        type: 'renderer' | 'worker';
+    } | null;
+    reason?: {
+        code: string;
+        message?: string;
+    } | null;
+    createdAt: string;
+};
+
+export type UserJobHistoryResponse = {
+    data: Array<UserJobHistoryEvent>;
+    extra: PaginationInfo;
 };
 
 export type CreateNodeDto = {
@@ -76,6 +118,129 @@ export type ResetNodeTokenResponse = {
     token: string;
 };
 
+export type JobStatus = 'draft' | 'queued' | 'running' | 'merge_pending' | 'merge_running' | 'completed' | 'aborted';
+
+export type UserReference = {
+    /**
+     * ID of the user who created the job
+     */
+    id: number;
+    /**
+     * Display name of the user who created the job
+     */
+    displayName: string;
+    /**
+     * Avatar URL of the user who created the job
+     */
+    avatarUrl?: string | null;
+};
+
+export type UserJobItem = {
+    id: number;
+    status: JobStatus;
+    progress: number;
+    spp: number;
+    width: number;
+    height: number;
+    /**
+     * Minimum available RAM in bytes required on nodes to run this job
+     */
+    minimumRam: number;
+    hasEmitterGrid: boolean;
+    skyMode: 'skybox' | 'skymap';
+    createDump: boolean;
+    createdAt: string;
+    /**
+     * User who created this job; included in GET /jobs listings
+     */
+    createdBy: UserReference;
+    expiresAt: string | null;
+    startedAt?: string | null;
+    finishedAt?: string | null;
+    abortedAt?: string | null;
+    thumbnailUrl?: string;
+    visibility: 'private' | 'public';
+};
+
+export type UserJobsResponse = {
+    data: Array<UserJobItem>;
+    extra: PaginationInfo;
+};
+
+export type UserJob = {
+    id: number;
+    status: JobStatus;
+    progress: number;
+    spp: number;
+    width: number;
+    height: number;
+    /**
+     * Minimum available RAM in bytes required on nodes to run this job
+     */
+    minimumRam: number;
+    hasEmitterGrid: boolean;
+    skyMode: 'skybox' | 'skymap';
+    createDump: boolean;
+    createdAt: string;
+    /**
+     * User who created this job; included in GET /jobs listings
+     */
+    createdBy: UserReference;
+    expiresAt: string | null;
+    startedAt?: string | null;
+    finishedAt?: string | null;
+    abortedAt?: string | null;
+    thumbnailUrl?: string;
+    visibility: 'private' | 'public';
+    /**
+     * Approximate samples per second this job is currently rendering at
+     */
+    samplesPerSecond: number;
+    /**
+     * Number of tasks of this job that is currently running
+     */
+    runningTasksCount: number;
+};
+
+export type EstimateJobCostDto = {
+    width: number;
+    height: number;
+    spp: number;
+    createDump: boolean;
+};
+
+export type EstimateJobCostResponse = {
+    /**
+     * Estimated work units as an integer string
+     */
+    workUnits: string;
+    /**
+     * Tip to put the new job into the front 10% of the queue
+     */
+    recommendedTipPerTask: string;
+    /**
+     * Number of tasks of the job
+     */
+    tasksCount: number;
+};
+
+export type SkymapFileType = 'hdr' | 'png' | 'jpg';
+
+export type SkyAssetDto = {
+    type: SkymapFileType;
+};
+
+export type JobAssetsDto = {
+    skyboxTop?: SkyAssetDto;
+    skyboxBottom?: SkyAssetDto;
+    skyboxLeft?: SkyAssetDto;
+    skyboxRight?: SkyAssetDto;
+    skyboxFront?: SkyAssetDto;
+    skyboxBack?: SkyAssetDto;
+    skymap?: SkyAssetDto;
+    emitterGrid?: boolean;
+};
+
 export type ResourcePackDto = {
     /**
      * Resource pack ID
@@ -87,17 +252,43 @@ export type CreateJobDto = {
     spp: number;
     width: number;
     height: number;
+    /**
+     * Minimum (advertised) memory in megabytes required on nodes to run this job. If not specified, the job will run on any node.
+     */
+    minimumRam?: number;
     createDump?: boolean;
+    skyMode?: 'skybox' | 'skymap';
+    /**
+     * Asset options.
+     */
+    assets?: JobAssetsDto;
     resourcePacks: Array<ResourcePackDto>;
+    /**
+     * Tip per render task
+     */
+    tipPerTask?: number;
+    visibility?: 'private' | 'public';
 };
 
 export type CreateJobResponse = {
     id: number;
+    expiresAt: string | null;
     uploadUrls: {
         scene: string;
         octree: string;
-        emittergrid: string;
+        emittergrid?: string;
+        skymap?: string;
+        skyboxFront?: string;
+        skyboxBack?: string;
+        skyboxLeft?: string;
+        skyboxRight?: string;
+        skyboxTop?: string;
+        skyboxBottom?: string;
     };
+};
+
+export type UrlResponse = {
+    url: string;
 };
 
 export type TileResponse = {
@@ -124,7 +315,7 @@ export type TileResponse = {
     /**
      * URL to access the rendered tile image in PNG format. The URL is guaranteed to remain valid for at least one hour after it is requested.
      */
-    url?: string;
+    url: string | null;
 };
 
 export type ResourcePackResponse = {
@@ -139,7 +330,30 @@ export type ResourcePackResponse = {
     /**
      * A description of this resource pack
      */
-    description?: string;
+    description: string;
+};
+
+export type HistoricalStatsPeriodResponse = {
+    /**
+     * Number of completed jobs, based on finishedAt
+     */
+    completedJobs: number;
+    /**
+     * Number of completed tasks, based on finishedAt
+     */
+    completedTasks: number;
+};
+
+export type HistoricalStatsResponse = {
+    /**
+     * Statistics for the last 24 hours
+     */
+    last24h: HistoricalStatsPeriodResponse;
+    /**
+     * Statistics for the last 7 days
+     */
+    last7d: HistoricalStatsPeriodResponse;
+    allTime: HistoricalStatsPeriodResponse;
 };
 
 export type PublicStatsResponse = {
@@ -155,6 +369,11 @@ export type PublicStatsResponse = {
         queued: number;
         running: number;
     };
+    tasks?: {
+        queued: number;
+        running: number;
+    };
+    historical: HistoricalStatsResponse;
 };
 
 export type GetCurrentUserData = {
@@ -183,68 +402,50 @@ export type GetCurrentUserNodesResponses = {
 
 export type GetCurrentUserNodesResponse = GetCurrentUserNodesResponses[keyof GetCurrentUserNodesResponses];
 
-export type GetCurrentUserJobsData = {
+export type GetCurrentUserTransactionsData = {
     body?: never;
     path?: never;
     query?: {
-        status?: Array<JobStatus>;
-        sort?: 'createdAt' | 'startedAt' | 'finishedAt';
+        sort?: 'createdAt';
         order?: Order;
         page?: number;
         limit?: number;
     };
-    url: '/users/me/jobs';
+    url: '/users/me/transactions';
 };
 
-export type GetCurrentUserJobsResponses = {
-    200: Array<UserJobsResponse>;
+export type GetCurrentUserTransactionsResponses = {
+    200: UserTransactionsResponse;
 };
 
-export type GetCurrentUserJobsResponse = GetCurrentUserJobsResponses[keyof GetCurrentUserJobsResponses];
+export type GetCurrentUserTransactionsResponse = GetCurrentUserTransactionsResponses[keyof GetCurrentUserTransactionsResponses];
 
-export type GetCurrentUserJobData = {
+export type GetCurrentUserJobHistoryData = {
     body?: never;
     path: {
         id: number;
     };
-    query?: never;
-    url: '/users/me/jobs/{id}';
-};
-
-export type GetCurrentUserJobResponses = {
-    200: Array<UserJob>;
-};
-
-export type GetCurrentUserJobResponse = GetCurrentUserJobResponses[keyof GetCurrentUserJobResponses];
-
-export type GetJobResultFileData = {
-    body?: never;
-    path: {
-        id: number;
-        /**
-         * The dump is only available if the job was created with createDump set to true
-         */
-        file: 'image' | 'dump';
+    query?: {
+        sort?: 'createdAt';
+        order?: Order;
+        page?: number;
+        limit?: number;
     };
-    query?: never;
-    url: '/users/me/jobs/{id}/results/{file}';
+    url: '/users/me/jobs/{id}/history';
 };
 
-export type GetJobResultFileErrors = {
+export type GetCurrentUserJobHistoryErrors = {
     /**
-     *  The requested file is invalid or not available for this job
+     * Job not found or not owned by the current user
      */
-    400: unknown;
+    404: unknown;
 };
 
-export type GetJobResultFileResponses = {
-    /**
-     * A download URL for the requested file, valid for at least 1 hour
-     */
-    200: UrlResponse;
+export type GetCurrentUserJobHistoryResponses = {
+    200: UserJobHistoryResponse;
 };
 
-export type GetJobResultFileResponse = GetJobResultFileResponses[keyof GetJobResultFileResponses];
+export type GetCurrentUserJobHistoryResponse = GetCurrentUserJobHistoryResponses[keyof GetCurrentUserJobHistoryResponses];
 
 export type CreateNodeData = {
     body: CreateNodeDto;
@@ -274,6 +475,29 @@ export type ResetNodeTokenResponses = {
 
 export type ResetNodeTokenResponse2 = ResetNodeTokenResponses[keyof ResetNodeTokenResponses];
 
+export type GetJobsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        status?: Array<JobStatus>;
+        sort?: 'createdAt' | 'startedAt' | 'finishedAt';
+        order?: Order;
+        page?: number;
+        limit?: number;
+        /**
+         * Filter by the ID of the user who created the job. Private jobs are returned only to their owner.
+         */
+        createdBy?: number;
+    };
+    url: '/jobs';
+};
+
+export type GetJobsResponses = {
+    200: UserJobsResponse;
+};
+
+export type GetJobsResponse = GetJobsResponses[keyof GetJobsResponses];
+
 export type CreateJobData = {
     body: CreateJobDto;
     path?: never;
@@ -289,6 +513,48 @@ export type CreateJobResponses = {
 };
 
 export type CreateJobResponse2 = CreateJobResponses[keyof CreateJobResponses];
+
+export type GetJobData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/jobs/{id}';
+};
+
+export type GetJobErrors = {
+    /**
+     * The job does not exist or the user cannot access it
+     */
+    404: unknown;
+};
+
+export type GetJobResponses = {
+    200: UserJob;
+};
+
+export type GetJobResponse = GetJobResponses[keyof GetJobResponses];
+
+export type EstimateJobCostData = {
+    body: EstimateJobCostDto;
+    path?: never;
+    query?: never;
+    url: '/jobs/cost-estimate';
+};
+
+export type EstimateJobCostErrors = {
+    /**
+     * Invalid dimensions, SPP or work unit overflow
+     */
+    400: unknown;
+};
+
+export type EstimateJobCostResponses = {
+    200: EstimateJobCostResponse;
+};
+
+export type EstimateJobCostResponse2 = EstimateJobCostResponses[keyof EstimateJobCostResponses];
 
 export type StartJobData = {
     body?: never;
@@ -317,7 +583,7 @@ export type GetJobFileData = {
     body?: never;
     path: {
         id: number;
-        file: 'scene' | 'octree' | 'emittergrid';
+        file: 'scene' | 'octree' | 'emittergrid' | 'skymap' | 'skyboxFront' | 'skyboxBack' | 'skyboxLeft' | 'skyboxRight' | 'skyboxTop' | 'skyboxBottom';
     };
     query?: never;
     url: '/jobs/{id}/files/{file}';
@@ -393,6 +659,39 @@ export type GetJobTilesResponses = {
 
 export type GetJobTilesResponse = GetJobTilesResponses[keyof GetJobTilesResponses];
 
+export type GetJobResultFileData = {
+    body?: never;
+    path: {
+        id: number;
+        /**
+         * The dump is only available if the job was created with createDump set to true
+         */
+        file: 'image' | 'dump';
+    };
+    query?: never;
+    url: '/jobs/{id}/results/{file}';
+};
+
+export type GetJobResultFileErrors = {
+    /**
+     *  The requested file is invalid or not available for this job
+     */
+    400: unknown;
+    /**
+     * The job does not exist or the user cannot access it
+     */
+    404: unknown;
+};
+
+export type GetJobResultFileResponses = {
+    /**
+     * A download URL for the requested file, valid for at least 1 hour
+     */
+    200: UrlResponse;
+};
+
+export type GetJobResultFileResponse = GetJobResultFileResponses[keyof GetJobResultFileResponses];
+
 export type GetResourcePacksData = {
     body?: never;
     path?: never;
@@ -401,7 +700,7 @@ export type GetResourcePacksData = {
 };
 
 export type GetResourcePacksResponses = {
-    default: Array<ResourcePackResponse>;
+    200: Array<ResourcePackResponse>;
 };
 
 export type GetResourcePacksResponse = GetResourcePacksResponses[keyof GetResourcePacksResponses];
@@ -418,3 +717,16 @@ export type GetPublicStatsResponses = {
 };
 
 export type GetPublicStatsResponse = GetPublicStatsResponses[keyof GetPublicStatsResponses];
+
+export type GetPublicPrometheusStatsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/stats/prometheus';
+};
+
+export type GetPublicPrometheusStatsResponses = {
+    200: string;
+};
+
+export type GetPublicPrometheusStatsResponse = GetPublicPrometheusStatsResponses[keyof GetPublicPrometheusStatsResponses];

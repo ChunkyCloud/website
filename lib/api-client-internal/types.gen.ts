@@ -22,11 +22,16 @@ export type RefreshTokenDto = {
 
 export type RenderNodeResponse = {
     id: number;
-    name?: string;
+    name?: string | null;
     enabled: boolean;
-    lastSeenAt: string;
+    lastSeenAt?: string | null;
     createdAt: string;
     updatedAt: string;
+    currentSps: number;
+    currentSpsUpdatedAt?: string | null;
+    user: {
+        id: number;
+    };
 };
 
 export type NextTaskResponse = {
@@ -35,6 +40,7 @@ export type NextTaskResponse = {
         id: number;
         width: number;
         height: number;
+        skyMode?: 'skybox' | 'skymap';
     };
     spp: number;
     tile: {
@@ -46,12 +52,43 @@ export type NextTaskResponse = {
     files: {
         scene: {
             url: string;
+            filename?: string;
         };
         octree: {
             url: string;
+            filename?: string;
         };
         emittergrid?: {
             url: string;
+            filename?: string;
+        };
+        skymap?: {
+            url: string;
+            filename: string;
+        };
+        skyboxFront?: {
+            url: string;
+            filename: string;
+        };
+        skyboxBack?: {
+            url: string;
+            filename: string;
+        };
+        skyboxLeft?: {
+            url: string;
+            filename: string;
+        };
+        skyboxRight?: {
+            url: string;
+            filename: string;
+        };
+        skyboxTop?: {
+            url: string;
+            filename: string;
+        };
+        skyboxBottom?: {
+            url: string;
+            filename: string;
         };
         resourcePacks: Array<{
             id: number;
@@ -72,18 +109,35 @@ export type ReportTaskProgressDto = {
     sps: number;
 };
 
+export type WorkerNodeResponse = {
+    id: number;
+    name?: string | null;
+    enabled: boolean;
+    lastSeenAt?: string | null;
+    createdAt: string;
+    updatedAt: string;
+};
+
 export type NextWorkerTaskResponse = {
     type: 'merge';
     job: {
         id: number;
         width: number;
         height: number;
+        spp: number;
+    };
+    scene: {
+        url: string;
     };
     tiles: Array<{
         x: number;
         y: number;
         width: number;
         height: number;
+        /**
+         * Samples per pixel contributed by this tile
+         */
+        spp: number;
         image: {
             url: string;
         };
@@ -162,6 +216,16 @@ export type RevokeAllRefreshTokensResponses = {
 
 export type RevokeAllRefreshTokensResponse = RevokeAllRefreshTokensResponses[keyof RevokeAllRefreshTokensResponses];
 
+export type LoginData = {
+    body?: never;
+    path?: never;
+    query?: {
+        state?: string;
+        returnTo?: 'website' | 'localhost';
+    };
+    url: '/auth';
+};
+
 export type DiscordLoginData = {
     body?: never;
     path?: never;
@@ -176,10 +240,6 @@ export type DiscordLoginData = {
         state?: unknown;
     };
     url: '/auth/discord';
-};
-
-export type DiscordLoginResponses = {
-    200: unknown;
 };
 
 export type DiscordCallbackData = {
@@ -213,7 +273,7 @@ export type GetCurrentNodeData = {
 };
 
 export type GetCurrentNodeResponses = {
-    default: RenderNodeResponse;
+    200: RenderNodeResponse;
 };
 
 export type GetCurrentNodeResponse = GetCurrentNodeResponses[keyof GetCurrentNodeResponses];
@@ -221,7 +281,16 @@ export type GetCurrentNodeResponse = GetCurrentNodeResponses[keyof GetCurrentNod
 export type GetNextTaskData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Memory limit, in megabytes, for a new task
+         */
+        memoryLimit?: number;
+        /**
+         * Whether to prioritize tasks from jobs owned by the node owner
+         */
+        prioritizeOwner?: boolean;
+    };
     url: '/nodes/me/tasks/next';
 };
 
@@ -258,7 +327,7 @@ export type FinishTaskRenderingResponses = {
     /**
      * URLs to upload the render results to
      */
-    200: FinishTaskRenderingResponse;
+    201: FinishTaskRenderingResponse;
 };
 
 export type FinishTaskRenderingResponse2 = FinishTaskRenderingResponses[keyof FinishTaskRenderingResponses];
@@ -324,27 +393,27 @@ export type NotifyRenderNodeShutdownResponses = {
 
 export type NotifyRenderNodeShutdownResponse = NotifyRenderNodeShutdownResponses[keyof NotifyRenderNodeShutdownResponses];
 
-export type GetCurrentNode2Data = {
+export type GetCurrentWorkerNodeData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/worker-nodes/me';
 };
 
-export type GetCurrentNode2Responses = {
-    default: RenderNodeResponse;
+export type GetCurrentWorkerNodeResponses = {
+    200: WorkerNodeResponse;
 };
 
-export type GetCurrentNode2Response = GetCurrentNode2Responses[keyof GetCurrentNode2Responses];
+export type GetCurrentWorkerNodeResponse = GetCurrentWorkerNodeResponses[keyof GetCurrentWorkerNodeResponses];
 
-export type GetNextTask2Data = {
+export type GetNextWorkerTaskData = {
     body?: never;
     path?: never;
     query?: never;
     url: '/worker-nodes/me/tasks/next';
 };
 
-export type GetNextTask2Responses = {
+export type GetNextWorkerTaskResponses = {
     /**
      * The task this worker node should perform next
      */
@@ -355,7 +424,7 @@ export type GetNextTask2Responses = {
     204: void;
 };
 
-export type GetNextTask2Response = GetNextTask2Responses[keyof GetNextTask2Responses];
+export type GetNextWorkerTaskResponse = GetNextWorkerTaskResponses[keyof GetNextWorkerTaskResponses];
 
 export type GetMergeTaskUploadUrlsData = {
     body?: never;
@@ -377,7 +446,7 @@ export type GetMergeTaskUploadUrlsResponses = {
     /**
      * URLs to upload the merge results to
      */
-    200: FinishMergeTaskResponse;
+    201: FinishMergeTaskResponse;
 };
 
 export type GetMergeTaskUploadUrlsResponse = GetMergeTaskUploadUrlsResponses[keyof GetMergeTaskUploadUrlsResponses];

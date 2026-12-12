@@ -1,114 +1,130 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import React, { useEffect, useState } from "react";
 import { useSession } from "../../app/auth/components/SessionProvider";
-import { getCurrentUserJobs, getJobResultFile } from "../../lib/api-client";
-import type { UserJob } from "../../lib/api-client";
+import type { UserJobItem } from "../../lib/api-client";
+import { getJobs } from "../../lib/api-client";
+import { publicApiClient } from "../../lib/publicApiClient";
 
-import LoadingCards from "./LoadingCards";
 import getStatusTag from "../../components/Job/getStatusTag";
 import type { JobStatus } from "../../lib/api-client";
+import LoadingCards from "./LoadingCards";
+import styles from "./JobCards.module.css";
+import {
+  ComputerDesktopIcon,
+  Square3Stack3DIcon,
+  UserCircleIcon,
+} from "@heroicons/react/24/outline";
 
 type JobCardsProps = {
   status?: JobStatus[];
   sort?: "createdAt" | "startedAt" | "finishedAt";
   order?: "asc" | "desc";
+  createdBy?: number;
+  visibility?: "all" | "public" | "private";
   page?: number;
   limit?: number;
   onPaginationInfo?: (totalPages: number) => void;
+  onEmptyState?: (empty: boolean) => void;
+  onLoadingChange?: (loading: boolean) => void;
 };
 
 const JobCards = ({
   status = [],
   sort = "createdAt",
   order = "desc",
+  createdBy,
+  visibility = "all",
   page = 1,
   limit = 100,
   onPaginationInfo,
+  onEmptyState,
+  onLoadingChange,
 }: JobCardsProps) => {
-  const { client } = useSession();
+  const { publicClient, userId, isLoggedIn } = useSession();
 
-  const [jobs, setJobs] = useState<UserJob[]>([]);
+  const [jobs, setJobs] = useState<UserJobItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [showLoadingFallback, setShowLoadingFallback] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
-    const timeoutId = window.setTimeout(() => {
-      if (isMounted) {
-        setShowLoadingFallback(true);
-      }
+    const ac = new AbortController();
+    const timeoutId = setTimeout(() => {
+      setShowLoadingFallback(true);
     }, 220);
+    ac.signal.addEventListener("abort", () => {
+      window.clearTimeout(timeoutId);
+    });
 
     const fetchJobs = async () => {
       try {
         setLoading(true);
+        onLoadingChange?.(true);
         setErrorMsg("");
 
-        const result = await getCurrentUserJobs({
-          client,
+        const fetchPage = (sourcePage: number, sourceLimit: number) => getJobs({
+          client: visibility === "public" ? publicApiClient : publicClient,
           query: {
-            status,
+            status: status.includes("running")
+              ? [...status, "merge_pending", "merge_running"]
+              : status,
             sort,
             order,
-            page,
-            limit,
+            page: sourcePage,
+            limit: sourceLimit,
+            createdBy: visibility === "private" && Number.isSafeInteger(Number(userId))
+              ? Number(userId)
+              : createdBy,
           },
+          signal: ac.signal,
         });
-
-        const statusCode = result.response.status;
-
-        if (statusCode === 400) {
-          setErrorMsg("Error Code 400: Bad Request");
-        }
-
-        let allJobs: UserJob[] = [];
-        let newTotalPages = 1;
-        const rdata: unknown = result.data;
-
-        if (Array.isArray(rdata)) {
-          // shape: [{ data: UserJob[] }, ...]
-          allJobs = (rdata as any).flatMap((page: any) => page.data ?? []);
-          newTotalPages = 1;
-        } else if (
-          rdata &&
-          typeof rdata === "object" &&
-          Array.isArray((rdata as any).data)
-        ) {
-          const responseData = rdata as {
-            data: UserJob[];
-            extra?: {
-              page?: { page?: number; size?: number };
-              totalCount?: number;
-            };
-          };
-          allJobs = responseData.data ?? [];
-
-          const totalCount = responseData.extra?.totalCount ?? allJobs.length;
-          const pageSize = responseData.extra?.page?.size ?? limit;
-          newTotalPages =
-            pageSize > 0 ? Math.max(1, Math.ceil(totalCount / pageSize)) : 1;
+        let items: UserJobItem[];
+        let totalCount: number;
+        if (visibility === "private") {
+          // The API has no visibility query. Filter all owner pages before
+          // paginating so public jobs cannot skew the private page counts.
+          const privateJobs: UserJobItem[] = [];
+          let sourcePage = 1;
+          let scanned = 0;
+          let sourceTotal = isLoggedIn ? Infinity : 0;
+          while (scanned < sourceTotal) {
+            const result = await fetchPage(sourcePage, 100);
+            ac.signal.throwIfAborted();
+            sourceTotal = result.data.extra.totalCount;
+            if (result.data.data.length === 0) break;
+            scanned += result.data.data.length;
+            privateJobs.push(...result.data.data.filter((job) => job.visibility === "private"));
+            sourcePage += 1;
+          }
+          totalCount = privateJobs.length;
+          items = limit > 0
+            ? privateJobs.slice((page - 1) * limit, page * limit)
+            : privateJobs;
         } else {
-          allJobs = [];
-          newTotalPages = 1;
+          const result = await fetchPage(page, limit);
+          ac.signal.throwIfAborted();
+          items = result.data.data;
+          totalCount = result.data.extra.totalCount;
         }
+        const totalPages =
+          limit > 0 ? Math.max(1, Math.ceil(totalCount / limit)) : 1;
 
-        if (isMounted) {
-          setJobs(allJobs);
-          onPaginationInfo?.(newTotalPages);
-        }
+        setJobs(items);
+        onPaginationInfo?.(totalPages);
+        onEmptyState?.(items.length === 0);
       } catch (err) {
-        if (isMounted) {
+        if (!ac.signal.aborted) {
           console.error(err);
           setErrorMsg(err instanceof Error ? err.message : String(err));
         }
       } finally {
-        if (isMounted) {
+        if (!ac.signal.aborted) {
           window.clearTimeout(timeoutId);
           setShowLoadingFallback(false);
           setLoading(false);
+          onLoadingChange?.(false);
         }
       }
     };
@@ -116,110 +132,149 @@ const JobCards = ({
     fetchJobs();
 
     return () => {
-      isMounted = false;
-      window.clearTimeout(timeoutId);
+      ac.abort();
     };
-  }, [client, status, sort, order, page, limit, onPaginationInfo]);
+  }, [
+    publicClient,
+    status,
+    sort,
+    order,
+    page,
+    limit,
+    onPaginationInfo,
+    createdBy,
+    visibility,
+    userId,
+    isLoggedIn,
+    onEmptyState,
+    onLoadingChange,
+  ]);
 
-  const getGlowColor = (status: string | null | undefined): string => {
-    if (!status) return "rgba(59,130,246,0.12)"; // default blue
-    const s = String(status).toLowerCase();
-    if (s.includes("queue")) return "rgba(250,204,21,0.14)"; // yellow
-    if (s.includes("render") || s.includes("running"))
-      return "rgba(16,185,129,0.14)"; // green
-    if (s.includes("error") || s.includes("failed") || s.includes("aborted"))
-      return "rgba(239,68,68,0.16)"; // red
-    if (s.includes("octree") || s.includes("generating"))
-      return "rgba(168,85,247,0.14)"; // purple
-    return "rgba(59,130,246,0.12)"; // default blue
-  };
+  const isInitialLoading = loading && jobs.length === 0;
 
-  if (loading) {
+  if (isInitialLoading) {
     return showLoadingFallback ? <LoadingCards /> : null;
   }
 
-  if (errorMsg) {
+  if (errorMsg && jobs.length === 0) {
     return (
-      <div className="alert alert-error">
-        <span>{errorMsg}</span>
-      </div>
-    );
-  }
-
-  if (jobs.length === 0) {
-    return (
-      <div className="alert alert-info">
-        <span>No jobs found.</span>
+      <div className="flex w-full justify-start px-4 pt-4">
+        <div className="badge badge-error badge-soft border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-medium tracking-wide text-red-100">
+          {errorMsg}
+        </div>
       </div>
     );
   }
 
   return (
     <>
-      <style>{`
-        .job-card {
-          transition: box-shadow 200ms ease;
-          box-shadow: 0 6px 18px rgba(0,0,0,0.35);
-          border-radius: 0.5rem;
-          border: 1px solid rgba(255,255,255,0.04);
-        }
-        .job-card:hover {
-          box-shadow: 0 0 30px var(--job-card-glow, rgba(59,130,246,0.12));
-        }
-      `}</style>
-
       {jobs.map((job) => {
-        const imageSrc = job.thumbnailUrl ?? "/images/blueprint.png";
+        const imageSrc = job.thumbnailUrl ?? "/images/blueprint.webp";
 
         return (
-          <Link key={job.id} href={`/jobs/${job.id}`} className="block mb-4">
-            <div
-              className="card flex w-full bg-gray-800/90 text-white shadow-lg job-card cursor-pointer"
-              style={
-                {
-                  ["--job-card-glow" as any]: getGlowColor(job.status),
-                } as React.CSSProperties
-              }
-            >
-              <div className="card-body p-4 space-y-3">
-                <h2 className="card-title text-lg">ID: {job.id}</h2>
-                <div className="aspect-video overflow-hidden rounded-md">
-                  <img
-                    src={imageSrc}
-                    alt="Job Thumbnail"
-                    className="h-full w-full object-cover"
-                    onError={(event) => {
-                      const target = event.currentTarget as HTMLImageElement;
-                      target.src = "/images/blueprint.png";
-                    }}
-                  />
-                </div>
-
-                <div>{getStatusTag(job)}</div>
-
-                <div>
-                  <progress
-                    className="progress progress-primary w-full"
-                    value={job.progress}
-                    max={1}
-                  ></progress>
-                  <p>{(job.progress * 100).toFixed(0)}%</p>
-                  <p>SPP: {job.spp}</p>
-                </div>
-
-                <div className="text=[8px] text-gray-500 space-y-1">
-                  <p>
-                    Started:{" "}
-                    {job.startedAt
-                      ? new Date(job.startedAt).toLocaleString()
-                      : "n/a"}
-                  </p>
-                  {job.finishedAt && (
-                    <p>Finished: {new Date(job.finishedAt).toLocaleString()}</p>
-                  )}
-                </div>
+          <Link
+            key={job.id}
+            href={`/jobs/${job.id}`}
+            className={`group block h-full min-w-0 rounded-box focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary ${styles.cardLink}`}
+          >
+            <article className={`card relative aspect-video min-h-48 w-full overflow-hidden bg-slate-900 text-white shadow-lg ${styles.jobCard}`}>
+              <figure className="absolute inset-0">
+                <img
+                  src={imageSrc}
+                  alt={`Preview of render #${job.id}`}
+                  className={`h-full w-full object-cover ${styles.thumbnail}`}
+                  onError={(event) => {
+                    const target = event.currentTarget;
+                    if (!target.src.endsWith("/images/blueprint.webp")) {
+                      target.src = "/images/blueprint.webp";
+                    }
+                  }}
+                />
+              </figure>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-linear-to-b from-slate-950/20 via-slate-950/5 via-35% to-slate-950"
+              />
+              <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+                {getStatusTag(
+                  job,
+                  false,
+                  `rounded-full text-xs font-medium capitalize ${styles.glassBadge} ${styles.statusBadge}`,
+                )}
+                <span
+                  className={`badge rounded-full border-0 text-xs font-medium text-white/90 ${styles.glassBadge}`}
+                  title={
+                    job.startedAt
+                      ? `Started ${new Date(job.startedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}`
+                      : "Not started"
+                  }
+                >
+                  ID: {job.id}
+                </span>
               </div>
-            </div>
+              <div className="card-body relative mt-auto min-w-0 flex-none gap-2 bg-linear-to-t from-slate-900/95 to-transparent px-4 pb-3 pt-8">
+                <h2 className="card-title truncate text-base font-semibold leading-5">
+                  Render #{job.id}
+                </h2>
+                <div className="flex min-w-0 items-center gap-3 text-xs leading-5 text-white/90">
+                  <div
+                    className="flex min-w-0 flex-1 items-center gap-1.5"
+                    title={job.createdBy.displayName}
+                  >
+                    <div className="avatar shrink-0">
+                      {job.createdBy.avatarUrl ? (
+                        <div className="h-4 w-4 rounded-full">
+                          <img src={job.createdBy.avatarUrl} alt="" />
+                        </div>
+                      ) : (
+                        <UserCircleIcon
+                          className="h-4 w-4"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <span className="truncate">
+                      {job.createdBy.displayName}
+                    </span>
+                  </div>
+                  <span
+                    className="flex shrink-0 items-center gap-1"
+                    title="Samples per pixel"
+                  >
+                    <Square3Stack3DIcon
+                      className="h-4 w-4"
+                      aria-hidden="true"
+                    />
+                    <span>{job.spp.toLocaleString()} SPP</span>
+                  </span>
+                  <span
+                    className="flex shrink-0 items-center gap-1"
+                    aria-label={`Resolution ${job.width} by ${job.height}`}
+                  >
+                    <ComputerDesktopIcon
+                      className="h-4 w-4"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {job.width.toLocaleString()}×{job.height.toLocaleString()}
+                    </span>
+                  </span>
+                </div>
+                {(job.status === "running" || job.status === "queued") && (
+                  <div className="flex items-center gap-2">
+                    <progress
+                      className="progress progress-primary h-1 min-w-0 flex-1"
+                      value={job.progress}
+                      max={1}
+                      aria-label="Rendering progress"
+                    />
+                    <span className="text-xs leading-4 tabular-nums text-white/90">
+                      {(job.progress * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            </article>
           </Link>
         );
       })}

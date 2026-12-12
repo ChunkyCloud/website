@@ -1,4 +1,5 @@
 import React from "react";
+import styles from "./LoadingCards.module.css";
 
 const LoadingCards = () => {
   return (
@@ -6,22 +7,20 @@ const LoadingCards = () => {
       {Array.from({ length: 12 }).map((_, i) => (
         <div
           key={i}
-          className="card w-full bg-gray-800/90 text-white shadow-lg border border-white/5"
+          className={`card relative aspect-video min-h-48 w-full overflow-hidden bg-slate-900 shadow-lg ${styles.loadingCard}`}
+          aria-hidden="true"
         >
-          <div className="card-body p-4 space-y-3">
-            <div className="skeleton h-7 w-1/3 rounded" />
-            <div className="skeleton aspect-video w-full rounded-md" />
-            <div className="skeleton h-8 w-24 rounded-full" />
-
-            <div className="space-y-2">
-              <div className="skeleton h-3 w-full rounded" />
-              <div className="skeleton h-3 w-2/3 rounded" />
-              <div className="skeleton h-4 w-1/3 rounded" />
-            </div>
-
-            <div className="space-y-2 pt-2">
-              <div className="skeleton h-3 w-1/2 rounded" />
-              <div className="skeleton h-3 w-full rounded" />
+          <div className="skeleton absolute inset-0 rounded-none bg-slate-800" />
+          <div className="absolute inset-x-3 top-3 flex justify-between gap-2">
+            <div className="skeleton bg-slate-600 h-6 w-24 rounded-full" />
+            <div className="skeleton bg-slate-600 h-6 w-14 rounded-full" />
+          </div>
+          <div className="card-body relative mt-auto flex-none gap-2 px-4 pb-3 pt-8">
+            <div className="skeleton bg-slate-600 h-5 w-1/2" />
+            <div className="flex h-5 items-center justify-between gap-3">
+              <div className="skeleton bg-slate-600 h-4 w-1/3" />
+              <div className="skeleton bg-slate-600 h-4 w-1/4" />
+              <div className="skeleton bg-slate-600 h-4 w-1/4" />
             </div>
           </div>
         </div>

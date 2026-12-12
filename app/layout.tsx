@@ -7,9 +7,6 @@ import "./global.css";
 
 export const metadata: Metadata = {
   title: "ChunkyCloud",
-  icons: {
-    icon: "/favicon.ico",
-  },
 };
 
 export default async function RootLayout({
@@ -26,7 +23,7 @@ export default async function RootLayout({
           initialAccessToken={cookieStore.get("access_token")?.value}
         >
           <NavBar />
-          <main className="flex-1">{children}</main>
+          <main className="flex flex-1 flex-col">{children}</main>
 
           <div className="toast toast-start z-999 fixed"></div>
           <Footer />

@@ -1,0 +1,44 @@
+.glassBadge {
+  background-color: rgb(49 65 88 / 45%);
+  background-image: none;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.statusBadge {
+  background-color: color-mix(in oklab, var(--badge-color) 25%, rgb(15 23 42 / 45%));
+}
+
+.jobCard {
+  transition: box-shadow 220ms ease;
+}
+
+.thumbnail {
+  transition: transform 350ms ease;
+}
+
+.cardLink:focus-visible .jobCard {
+  box-shadow: 0 12px 28px rgb(0 0 0 / 45%);
+}
+
+.cardLink:focus-visible .thumbnail {
+  transform: scale(1.035);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cardLink:hover .jobCard {
+    box-shadow: 0 12px 28px rgb(0 0 0 / 45%);
+  }
+
+  .cardLink:hover .thumbnail {
+    transform: scale(1.035);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardLink .jobCard,
+  .cardLink .thumbnail {
+    transition: none;
+    transform: none;
+  }
+}

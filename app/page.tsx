@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import React from "react";
-import HeroCards from "../components/Index/HeroCards";
+import HeroCard from "../components/Index/HeroCard";
 
 const MainPage = () => {
   return (
@@ -10,7 +10,7 @@ const MainPage = () => {
       <div
         className="hero min-h-screen relative"
         style={{
-          backgroundImage: "url(/images/Bluelix-swamp_and_mountain.png)",
+          backgroundImage: "url(/images/boscawinks-Give_that_back.webp)",
         }}
       >
         {/* TODO Add Hero image cycler + add the Creator Tag 
@@ -31,33 +31,33 @@ const MainPage = () => {
               </h1>
               <p className="mb-5 text-lg sm:text-xl md:text-2xl">
                 A distributed rendering service for{" "}
-                <Link className="underline" href="https://chunky.lemaik.de/">
+                <Link className="underline" href="https://chunky-dev.github.io">
                   Chunky
                 </Link>
               </p>
               <div className="pt-10 px-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 justify-items-center">
-                <HeroCards
-                  Title="Create a new job"
-                  Description="Upload your scene and render it on a distributed server farm."
-                  Link="/new"
+                <HeroCard
+                  title="Create a new job"
+                  description="Upload your scene and render it on a distributed server farm."
+                  link="/new"
                 />
-                <HeroCards
-                  Title="Join the render farm"
-                  Description="Get the render node software and add contribute computing power."
-                  Link="/join"
+                <HeroCard
+                  title="Join the render farm"
+                  description="Get the render node software and add contribute computing power."
+                  link="/join"
                 />
-                <HeroCards
-                  Title="Statistics"
-                  Description="See how ChunkyCloud is doing and some numbers."
-                  Link="/stats"
+                <HeroCard
+                  title="Statistics"
+                  description="See how ChunkyCloud is doing and some numbers."
+                  link="/stats"
                 />
               </div>
             </div>
           </div>
         </div>
         <div className="absolute bottom-2 left-2 text-xs text-white/70">
-          <Link href="https://chunky-dev.github.io/gallery/">
-            "swamp and mountain" by Bluelix
+          <Link href="https://www.planetminecraft.com/member/boscawinks/">
+            &ldquo;Give that back&rdquo; by boscawinks
           </Link>
         </div>
       </div>

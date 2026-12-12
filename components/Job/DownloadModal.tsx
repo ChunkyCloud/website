@@ -1,50 +1,50 @@
 "use client";
 
 import { useState } from "react";
-import { getJobFile, getJobResultFile } from "../../lib/api-client";
-import type { Client } from "../../lib/api-client/client";
+import { useSession } from "../../app/auth/components/SessionProvider";
+import { getJobFile, getJobResultFile, UserJob } from "../../lib/api-client";
 
-type DownloadableFile = "result" | "scene" | "octree" | "emittergrid";
+type DownloadableFile = "image" | "dump" | "scene" | "octree" | "emittergrid";
 
 interface DownloadModalProps {
   isOpen: boolean;
-  jobId: number;
-  hasEmitterGrid: boolean;
-  client: Client;
   onClose: () => void;
+  job: UserJob;
 }
 
-const FILE_OPTIONS: { label: string; value: DownloadableFile }[] = [
-  { label: "Result Image", value: "result" },
-  { label: "Scene", value: "scene" },
-  { label: "Octree", value: "octree" },
-  { label: "Emitter Grid", value: "emittergrid" },
-  //{ label: "Dump", value: "dump" }, ADD LATER WHEN IMPLEMENTED
+const FILE_OPTIONS: {
+  label: string;
+  value: DownloadableFile;
+  isAvailable?: (job: UserJob) => boolean;
+  private?: boolean;
+}[] = [
+  {
+    label: "Result image",
+    value: "image",
+    isAvailable: (job) => job.status === "completed",
+  },
+  {
+    label: "Result dump",
+    value: "dump",
+    isAvailable: (job) => job.status === "completed" && job.createDump,
+  },
+  { label: "Scene", value: "scene", private: true },
+  { label: "Octree", value: "octree", private: true },
+  {
+    label: "Emitter Grid",
+    value: "emittergrid",
+    isAvailable: (job) => job.hasEmitterGrid,
+    private: true,
+  },
 ];
-
-function getMessageFromPayload(payload: unknown): string | null {
-  if (
-    typeof payload === "object" &&
-    payload !== null &&
-    "message" in payload &&
-    typeof (payload as { message?: unknown }).message === "string"
-  ) {
-    return (payload as { message: string }).message;
-  }
-
-  if (typeof payload === "string" && payload.trim().length > 0) {
-    return payload;
-  }
-
-  return null;
-}
 
 function getFallbackFilename(
   jobId: number,
   fileType: DownloadableFile,
 ): string {
   const extensionByType: Record<DownloadableFile, string> = {
-    result: "png",
+    image: "png",
+    dump: "dump",
     scene: "json",
     octree: "octree",
     emittergrid: "emittergrid",
@@ -52,39 +52,44 @@ function getFallbackFilename(
   return `job-${jobId}-${fileType}.${extensionByType[fileType]}`;
 }
 
-function getFilenameFromHeader(
-  contentDisposition: string | null,
-): string | null {
-  if (!contentDisposition) {
-    return null;
-  }
-
-  const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
-  if (utf8Match?.[1]) {
-    return decodeURIComponent(utf8Match[1]);
-  }
-
-  const fallbackMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
-  return fallbackMatch?.[1] ?? null;
-}
-
 export default function DownloadModal({
   isOpen,
-  jobId,
-  hasEmitterGrid,
-  client,
+  job,
   onClose,
 }: DownloadModalProps) {
+  const { client, publicClient, userId } = useSession();
   const [downloadingFile, setDownloadingFile] =
     useState<DownloadableFile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const triggerBrowserDownload = (downloadUrl: string, filename: string) => {
+  const triggerBrowserDownload = async (
+    downloadUrl: string,
+    filename: string,
+    disableCache = false,
+  ) => {
+    const response = await fetch(downloadUrl, {
+      cache: disableCache ? "no-store" : undefined,
+    });
+    if (!response.ok) {
+      throw new Error(
+        `Download failed (${response.status}). Please try again.`,
+      );
+    }
+
+    // Cross-origin URLs can ignore the download attribute. Blob URLs keep the
+    // download on this origin, including for files browsers can display inline.
+    const blobUrl = URL.createObjectURL(await response.blob());
     const anchor = document.createElement("a");
-    anchor.href = downloadUrl;
+    anchor.href = blobUrl;
     anchor.download = filename;
-    anchor.click();
-    console.log({ downloadUrl, filename });
+    document.body.appendChild(anchor);
+    try {
+      anchor.click();
+    } finally {
+      anchor.remove();
+      // Give the browser time to start the download before releasing the blob.
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    }
   };
 
   const handleDownload = async (file: DownloadableFile) => {
@@ -97,17 +102,23 @@ export default function DownloadModal({
 
     try {
       const result =
-        file === "result"
+        file === "image" || file === "dump"
           ? await getJobResultFile({
-              client,
-              path: { id: jobId, file: "image" },
+              client: publicClient,
+              path: { id: job.id, file },
             })
           : await getJobFile({
               client,
-              path: { id: jobId, file },
+              path: { id: job.id, file },
             });
 
-      triggerBrowserDownload(result.data.url, getFallbackFilename(jobId, file));
+      await triggerBrowserDownload(
+        result.data.url,
+        getFallbackFilename(job.id, file),
+        // The preview may have cached this URL without CORS response headers.
+        // Always request a fresh response for the CORS-enabled download.
+        file === "image",
+      );
       onClose();
     } catch (downloadError) {
       setError(
@@ -134,15 +145,17 @@ export default function DownloadModal({
         aria-describedby="download-modal-description"
       >
         <h3 id="download-modal-title" className="text-xl font-semibold">
-          Download Job File
+          Download Job files
         </h3>
         <p id="download-modal-description" className="mt-2 text-sm opacity-80">
-          Job ID: {jobId}
+          Job ID: {job.id}
         </p>
 
         <div className="mt-5 space-y-3">
           <p className="font-medium">Choose file to download:</p>
-          {FILE_OPTIONS.map((option) => {
+          {FILE_OPTIONS.filter(
+            (option) => !option.private || job.createdBy.id === userId,
+          ).map((option) => {
             const isCurrent = downloadingFile === option.value;
 
             return (
@@ -155,8 +168,8 @@ export default function DownloadModal({
                 }}
                 aria-label={`Download ${option.label} file`}
                 disabled={
-                  downloadingFile !== null ||
-                  (option.value === "emittergrid" && !hasEmitterGrid)
+                  option.isAvailable?.(job) === false ||
+                  downloadingFile !== null
                 }
               >
                 <span>{option.label}</span>

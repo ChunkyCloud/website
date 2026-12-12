@@ -1,0 +1,8 @@
+.loadingCard :global(.skeleton) {
+  background-image: linear-gradient(
+    105deg,
+    transparent 0% 40%,
+    rgb(255 255 255 / 25%) 50%,
+    transparent 60% 100%
+  );
+}
