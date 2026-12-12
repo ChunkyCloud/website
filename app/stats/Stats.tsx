@@ -184,14 +184,7 @@ export default function Stats({ initialStats = defaultStats }: StatsProps) {
         };
       }
 
-      const positiveValues = values.filter((value) => value > 0);
-      const minValue =
-        positiveValues.length > 0 ? Math.min(...positiveValues) : 1;
-      const maxValue =
-        positiveValues.length > 0 ? Math.max(...positiveValues) : 1;
-      const lowerBound = 1;
-      const effectiveMin = Math.min(lowerBound, minValue || 1);
-      const effectiveMax = Math.max(25, maxValue || 25);
+      const effectiveMax = Math.max(25, ...values);
 
       const points = history.map((point, index) => {
         const rawValue = point[series.key];
@@ -207,12 +200,7 @@ export default function Stats({ initialStats = defaultStats }: StatsProps) {
               (width - padding.left - padding.right));
 
         const safeValue = Math.max(rawValue, 0);
-        const normalizedValue =
-          safeValue <= 0
-            ? 0
-            : (Math.log10(safeValue + 1) - Math.log10(effectiveMin + 1)) /
-              (Math.log10(effectiveMax + 1) - Math.log10(effectiveMin + 1) ||
-                1);
+        const normalizedValue = safeValue / effectiveMax;
 
         const y =
           height -
