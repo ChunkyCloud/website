@@ -11,6 +11,7 @@ import {
 import { createNode, resetNodeToken } from "../../lib/api-client";
 import type { UserNodeResponse } from "../../lib/api-client";
 import NodeDialog from "./NodeDialog";
+import Step from "../../components/Stats/step";
 
 import Icon from "@mdi/react";
 import {
@@ -57,13 +58,26 @@ const AccountPage = () => {
     {},
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const activeNodes =
+    nodes?.filter((node) => node.status === "online").length ?? 0;
+  const totalSamplesPerSecond = Math.round(
+    nodes?.reduce((total, node) => total + (node.currentSps ?? 0), 0) ?? 0,
+  );
 
   const loadNodeTokens = useCallback(
     async (signal?: AbortSignal) => {
       setErrorMessage(null);
 
       try {
-        const res = await getCurrentUserNodes({ client, signal });
+        const res = await getCurrentUserNodes({
+          client,
+          signal,
+          throwOnError: true,
+        });
+        if (signal?.aborted) return;
+        if (!Array.isArray(res.data)) {
+          throw new Error("Invalid nodes response: expected an array");
+        }
         setNodes(res.data);
       } catch (error) {
         if (signal?.aborted) return;
@@ -269,11 +283,18 @@ const AccountPage = () => {
   }, [client, isLoggedIn, loadNodeTokens, loadTransactions]);
 
   const handleTokenReset = useCallback(
-    async (nodeId: number) => {
+    async (node: UserNodeResponse) => {
+      if (
+        !window.confirm(
+          `Reset the token for “${node.name || `Node ${node.id}`}”? The current token will stop working. You’ll need to update your render node with the new token.`,
+        )
+      )
+        return;
+
       setSavingNode(true);
       setErrorMessage(null);
       try {
-        const res = await resetNodeToken({ client, path: { id: nodeId } });
+        const res = await resetNodeToken({ client, path: { id: node.id } });
         if (!res.data.token) throw new Error("No token returned from response");
         setNodeDialog({ title: "Token reset", token: res.data.token });
       } catch (error) {
@@ -376,12 +397,18 @@ const AccountPage = () => {
           </div>
 
           <div className="mb-6 grid gap-4 sm:grid-cols-[1fr_2fr]">
-            <div className="rounded-2xl border border-base-300/80 bg-base-100/90 p-4">
-              <p className="text-sm text-gray-400">Current Credits</p>
-              <p className="text-3xl font-bold">
-                {formatAmount(String(session?.credits ?? "—"))}
-              </p>
-              <p className="text-sm text-gray-500">Available balance</p>
+            <div className="stats stats-vertical min-w-0 self-start rounded-2xl border border-base-300/80 bg-base-200 shadow">
+              <Step
+                Title="Current Credits"
+                value={
+                  session?.credits != null ? formatAmount(session.credits) : "—"
+                }
+              />
+              <Step Title="Active render nodes" value={activeNodes} />
+              <Step
+                Title="Total samples per second"
+                value={totalSamplesPerSecond}
+              />
             </div>
 
             <div className="rounded-2xl border border-base-300/80 bg-base-100/90 p-4">
@@ -531,24 +558,32 @@ const AccountPage = () => {
                 <tr>
                   <th>ID</th>
                   <th>Name</th>
-                  <th>Version</th>
                   <th>Status</th>
-                  <th>Actions</th>
+                  <th className="text-right">Samples per second</th>
+                  <th>Version</th>
+                  <th className="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {!nodes ? (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center">
+                    <td colSpan={6} className="p-6 text-center">
                       Loading nodes…
                     </td>
                   </tr>
                 ) : nodes.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-6 py-12 text-center whitespace-normal">
+                    <td
+                      colSpan={6}
+                      className="px-6 py-12 text-center whitespace-normal"
+                    >
                       <div className="mx-auto flex max-w-md flex-col items-center">
                         <div className="mb-4 rounded-2xl bg-primary/10 p-4 text-primary">
-                          <Icon path={mdiServerNetwork} size={1.5} aria-hidden="true" />
+                          <Icon
+                            path={mdiServerNetwork}
+                            size={1.5}
+                            aria-hidden="true"
+                          />
                         </div>
                         <h3 className="text-xl font-semibold text-white">
                           Put your spare computing power to work
@@ -563,7 +598,9 @@ const AccountPage = () => {
                             type="button"
                             className="btn btn-primary"
                             disabled={savingNode}
-                            onClick={() => setNodeDialog({ title: "Create node" })}
+                            onClick={() =>
+                              setNodeDialog({ title: "Create node" })
+                            }
                           >
                             Create your first node
                           </button>
@@ -580,40 +617,62 @@ const AccountPage = () => {
                     </td>
                   </tr>
                 ) : (
-                  nodes.map((token) => (
-                    <tr key={token.id}>
-                      <th>{token.id}</th>
-                      <td>{token.name}</td>
-                      <td>{token.version}</td>
-                      <td className="align-top">
-                        <div className="flex flex-row gap-1">
-                          {token.status === "online" ? (
-                            <div className="badge badge-outline badge-success">
-                              Online
-                            </div>
-                          ) : token.status === "offline" ? (
-                            <div className="badge badge-outline badge-error">
-                              Offline
-                            </div>
-                          ) : null}
-                          {token.updateRequired &&
-                            token.status === "online" && (
-                              <div className="badge badge-outline badge-warning mb-2 block">
-                                Update required
-                              </div>
-                            )}
-                        </div>
-                      </td>
-                      <td className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-xs"
-                          onClick={() => handleTokenReset(token.id)}
-                          disabled={savingNode}
-                        >
-                          Reset token
-                        </button>
-                        {/*<button
+                  nodes.map((token) => {
+                    const isRendering =
+                      token.currentSps != null && token.currentSps > 0;
+                    const status = isRendering
+                      ? "Rendering"
+                      : token.status === "online"
+                        ? "Online"
+                        : "Offline";
+
+                    return (
+                      <tr key={token.id}>
+                        <th>{token.id}</th>
+                        <td>{token.name || `Node ${token.id}`}</td>
+                        <td>
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <span
+                              aria-hidden="true"
+                              className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                                isRendering
+                                  ? "bg-sky-400 motion-safe:animate-pulse"
+                                  : token.status === "online"
+                                    ? "bg-emerald-400"
+                                    : "bg-gray-400"
+                              }`}
+                            />
+                            <span>{status}</span>
+                          </div>
+                        </td>
+                        <td className="text-right tabular-nums">
+                          {token.currentSps != null
+                            ? new Intl.NumberFormat(undefined, {
+                                maximumFractionDigits: 0,
+                              }).format(token.currentSps)
+                            : "—"}
+                        </td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {token.version}
+                            {token.updateRequired &&
+                              token.status === "online" && (
+                                <span className="badge badge-outline badge-warning">
+                                  Update required
+                                </span>
+                              )}
+                          </div>
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() => handleTokenReset(token)}
+                            disabled={savingNode}
+                          >
+                            Reset token
+                          </button>
+                          {/*<button
                           type="button"
                           className="btn btn-secondary btn-xs"
                           onClick={() =>
@@ -624,9 +683,10 @@ const AccountPage = () => {
                         >
                           Delete
                         </button>*/}
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
