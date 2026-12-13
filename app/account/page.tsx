@@ -10,6 +10,7 @@ import {
 } from "../../lib/api-client";
 import { createNode, resetNodeToken } from "../../lib/api-client";
 import type { UserNodeResponse } from "../../lib/api-client";
+import NodeDialog from "./NodeDialog";
 
 import Icon from "@mdi/react";
 import {
@@ -23,10 +24,6 @@ import {
 type UserSession = {
   displayName: string;
   credits?: string;
-};
-
-type AccountNode = UserNodeResponse & {
-  token?: string | null;
 };
 
 type Transaction = {
@@ -43,8 +40,12 @@ type Transaction = {
 const AccountPage = () => {
   const { isLoggedIn, logout, client } = useSession();
   const [session, setSession] = useState<UserSession | null>(null);
-  const [nodes, setNodes] = useState<AccountNode[]>([]);
-  const [nodeName, setNodeName] = useState("");
+  const [nodes, setNodes] = useState<UserNodeResponse[]>([]);
+  const [nodeDialog, setNodeDialog] = useState<{
+    title: string;
+    token?: string;
+  } | null>(null);
+  const [savingNode, setSavingNode] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [transactionsPage, setTransactionsPage] = useState(1);
@@ -55,7 +56,6 @@ const AccountPage = () => {
   const [expandedTypes, setExpandedTypes] = useState<Record<string, boolean>>(
     {},
   );
-  const [showTokenAlert, setShowTokenAlert] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadNodeTokens = useCallback(
@@ -268,67 +268,58 @@ const AccountPage = () => {
     return () => ac.abort();
   }, [client, isLoggedIn, loadNodeTokens, loadTransactions]);
 
-  const handleCopyToken = (token: string) => {
-    navigator.clipboard.writeText(token);
-    setShowTokenAlert(true);
-    window.setTimeout(() => setShowTokenAlert(false), 5000);
-  };
-
   const handleTokenReset = useCallback(
     async (nodeId: number) => {
+      setSavingNode(true);
+      setErrorMessage(null);
       try {
         const res = await resetNodeToken({ client, path: { id: nodeId } });
-        const newToken: string | undefined = res.data.token;
-
-        if (newToken) {
-          setNodes((prevTokens) =>
-            prevTokens.map((token) =>
-              token.id === nodeId ? { ...token, token: newToken } : token,
-            ),
-          );
-        } else {
-          console.warn("No token returned from response");
-        }
+        if (!res.data.token) throw new Error("No token returned from response");
+        setNodeDialog({ title: "Token reset", token: res.data.token });
       } catch (error) {
         console.error("Failed to reset node token", error);
         setErrorMessage("Failed to reset node token.");
+      } finally {
+        setSavingNode(false);
       }
     },
     [client],
   );
 
-  const handleCreateNodeToken = useCallback(async () => {
-    if (!nodeName.trim()) {
+  const handleCreateNodeToken = async (nodeName: string) => {
+    const name = nodeName.trim();
+    if (!name) {
       return;
     }
 
+    setSavingNode(true);
     try {
-      const res = await createNode({ client, body: { name: nodeName } });
+      const res = await createNode({ client, body: { name } });
       const data = res.data;
 
-      if (data?.id) {
+      if (data?.id && data.token) {
         setNodes((prevTokens) => [
           ...prevTokens,
           {
             id: data.id,
-            name: nodeName.trim(),
-            token: data.token ?? null,
+            name,
             status: "offline",
             version: null,
             updateRequired: false,
             currentSps: null,
           },
         ]);
-        setNodeName("");
+        setNodeDialog({ title: "Node created", token: data.token });
       } else {
-        console.warn("No data returned from create node response");
-        setErrorMessage("Failed to create node token.");
+        throw new Error("No node or token returned from create node response");
       }
     } catch (error) {
       console.error("Failed to create node", error);
-      setErrorMessage("Failed to create node token.");
+      throw new Error("Failed to create node.");
+    } finally {
+      setSavingNode(false);
     }
-  }, [client, nodeName]);
+  };
 
   const handleLogout = async () => {
     try {
@@ -354,9 +345,6 @@ const AccountPage = () => {
               className="btn btn-primary"
             >
               Login
-            </Link>
-            <Link href="/" className="btn btn-ghost">
-              Back Home
             </Link>
           </div>
         </div>
@@ -384,9 +372,6 @@ const AccountPage = () => {
               >
                 Logout
               </button>
-              <Link href="/" className="btn btn-ghost">
-                Back Home
-              </Link>
             </div>
           </div>
 
@@ -501,7 +486,7 @@ const AccountPage = () => {
                     <div className="mt-3 text-center">
                       <button
                         type="button"
-                        className="btn btn-primary"
+                        className="btn btn-ghost btn-sm"
                         onClick={() =>
                           loadTransactions(
                             undefined,
@@ -520,8 +505,18 @@ const AccountPage = () => {
             </div>
           </div>
 
-          <div className="mb-6">
+          <div className="mb-6 flex items-center justify-between gap-4">
             <h2 className="text-lg font-semibold text-white">Render Nodes</h2>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setNodeDialog({ title: "Create node" });
+              }}
+              disabled={savingNode}
+            >
+              Create node
+            </button>
           </div>
 
           {errorMessage ? (
@@ -529,31 +524,6 @@ const AccountPage = () => {
               <span>{errorMessage}</span>
             </div>
           ) : null}
-
-          {showTokenAlert ? (
-            <div className="alert alert-success mb-6">
-              <span>Token copied to clipboard.</span>
-            </div>
-          ) : null}
-
-          <div className="mb-6 grid gap-4 sm:grid-cols-[1.5fr_1fr]">
-            <label className="input validator w-full">
-              <input
-                type="text"
-                value={nodeName}
-                onChange={(e) => setNodeName(e.target.value)}
-                placeholder="New node name"
-              />
-            </label>
-            <button
-              type="button"
-              className="btn btn-primary min-h-12 w-full"
-              onClick={handleCreateNodeToken}
-              disabled={!nodeName.trim()}
-            >
-              Create node token
-            </button>
-          </div>
 
           <div className="overflow-x-auto rounded-3xl border border-base-300/80 bg-base-100/90">
             <table className="table w-full">
@@ -563,21 +533,50 @@ const AccountPage = () => {
                   <th>Name</th>
                   <th>Version</th>
                   <th>Status</th>
-                  <th>Token</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {!nodes ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center">
+                    <td colSpan={5} className="p-6 text-center">
                       Loading nodes…
                     </td>
                   </tr>
                 ) : nodes.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-gray-400">
-                      No node tokens yet.
+                    <td colSpan={5} className="px-6 py-12 text-center whitespace-normal">
+                      <div className="mx-auto flex max-w-md flex-col items-center">
+                        <div className="mb-4 rounded-2xl bg-primary/10 p-4 text-primary">
+                          <Icon path={mdiServerNetwork} size={1.5} aria-hidden="true" />
+                        </div>
+                        <h3 className="text-xl font-semibold text-white">
+                          Put your spare computing power to work
+                        </h3>
+                        <p className="mt-3 text-sm leading-relaxed text-gray-400">
+                          Help the community render Minecraft worlds and earn
+                          credits for your own renders. Create your first node,
+                          then connect it using the setup guide.
+                        </p>
+                        <div className="mt-6 flex flex-wrap justify-center gap-3">
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={savingNode}
+                            onClick={() => setNodeDialog({ title: "Create node" })}
+                          >
+                            Create your first node
+                          </button>
+                          <a
+                            href="https://github.com/ChunkyCloud/render-node#getting-started"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-ghost"
+                          >
+                            Render node setup guide
+                          </a>
+                        </div>
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -605,26 +604,14 @@ const AccountPage = () => {
                             )}
                         </div>
                       </td>
-                      <td className="truncate max-w-xs">
-                        {token.token ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            onClick={() => handleCopyToken(token.token ?? "")}
-                          >
-                            {token.token}
-                          </button>
-                        ) : (
-                          <span className="text-gray-500">••••••••••</span>
-                        )}
-                      </td>
                       <td className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           className="btn btn-primary btn-xs"
                           onClick={() => handleTokenReset(token.id)}
+                          disabled={savingNode}
                         >
-                          Reset
+                          Reset token
                         </button>
                         {/*<button
                           type="button"
@@ -646,6 +633,15 @@ const AccountPage = () => {
           </div>
         </div>
       </div>
+      {nodeDialog && (
+        <NodeDialog
+          title={nodeDialog.title}
+          token={nodeDialog.token}
+          saving={savingNode}
+          onCreate={handleCreateNodeToken}
+          onClose={() => setNodeDialog(null)}
+        />
+      )}
     </div>
   );
 };
