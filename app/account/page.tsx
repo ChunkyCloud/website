@@ -9,7 +9,12 @@ import {
   getCurrentUserTransactions,
 } from "../../lib/api-client";
 import { createNode, resetNodeToken } from "../../lib/api-client";
-import type { UserNodeResponse } from "../../lib/api-client";
+import type {
+  CreditTransactionType,
+  UserNodeResponse,
+  UserResponse,
+  UserTransaction,
+} from "../../lib/api-client";
 import NodeDialog from "./NodeDialog";
 import Step from "../../components/Stats/step";
 
@@ -22,33 +27,18 @@ import {
   mdiServerNetwork,
 } from "@mdi/js";
 
-type UserSession = {
-  displayName: string;
-  credits?: string;
-};
-
-type Transaction = {
-  id: number;
-  amount: string;
-  type: string;
-  note?: string | null;
-  createdAt?: string;
-  job?: { id: number } | null;
-  task?: { id: number } | null;
-};
-
 // TODO: Split this page into smaller reusable components (deferred cleanup)
 const AccountPage = () => {
   const { isLoggedIn, logout, client } = useSession();
-  const [session, setSession] = useState<UserSession | null>(null);
+  const [session, setSession] = useState<UserResponse | null>(null);
   const [nodes, setNodes] = useState<UserNodeResponse[]>([]);
   const [nodeDialog, setNodeDialog] = useState<{
     title: string;
     token?: string;
   } | null>(null);
   const [savingNode, setSavingNode] = useState(false);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loadingTransactions, setLoadingTransactions] = useState(false);
+  const [transactions, setTransactions] = useState<UserTransaction[]>([]);
+  const [loadingTransactions, setLoadingTransactions] = useState(true);
   const [transactionsPage, setTransactionsPage] = useState(1);
   const [transactionsLimit] = useState(100);
   const [transactionsTotal, setTransactionsTotal] = useState<number | null>(
@@ -65,114 +55,54 @@ const AccountPage = () => {
   );
 
   const loadNodeTokens = useCallback(
-    async (signal?: AbortSignal) => {
-      setErrorMessage(null);
-
-      try {
-        const res = await getCurrentUserNodes({
-          client,
-          signal,
-          throwOnError: true,
-        });
-        if (signal?.aborted) return;
-        if (!Array.isArray(res.data)) {
-          throw new Error("Invalid nodes response: expected an array");
-        }
-        setNodes(res.data);
-      } catch (error) {
-        if (signal?.aborted) return;
-        console.error("Failed to load node tokens", error);
-        setErrorMessage("Failed to load node tokens.");
-      }
-    },
+    (signal?: AbortSignal) =>
+      getCurrentUserNodes({ client, signal })
+        .then(({ data }) => {
+          if (!signal?.aborted) setNodes(data);
+        })
+        .catch((error) => {
+          if (signal?.aborted) return;
+          console.error("Failed to load node tokens", error);
+          setErrorMessage("Failed to load node tokens.");
+        }),
     [client],
   );
 
   const loadTransactions = useCallback(
-    async (signal?: AbortSignal, page = 1, append = false) => {
-      setLoadingTransactions(true);
-      setErrorMessage(null);
-
-      try {
-        const res = await getCurrentUserTransactions({
-          client,
-          signal,
-          query: {
-            page,
-            limit: transactionsLimit,
-            sort: "createdAt",
-            order: "desc",
-          },
-        });
-
-        const raw = res as any;
-        // Debug log to inspect response shape in the browser console
-        // eslint-disable-next-line no-console
-        console.debug("getCurrentUserTransactions raw:", raw);
-
-        let data: any[] = [];
-        let extra: any = {};
-
-        // Possible shapes:
-        // 1) raw is the body: { data: [...], extra: {...} }
-        // 2) raw is already the array of transactions
-        // 3) sdk wraps again: raw.data = { data: [...], extra }
-        if (raw == null) {
-          data = [];
-        } else if (Array.isArray(raw)) {
-          data = raw;
-        } else if (Array.isArray(raw.data)) {
-          data = raw.data;
-          extra = raw.extra ?? {};
-        } else if (raw.data && Array.isArray(raw.data.data)) {
-          data = raw.data.data;
-          extra = raw.data.extra ?? {};
-        } else {
-          // Fallback: try to coerce single item into array
-          const candidate = raw?.data ?? raw;
-          if (Array.isArray(candidate)) data = candidate;
-          else if (candidate == null) data = [];
-          else data = [candidate];
-        }
-
-        if (append) {
-          setTransactions((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id));
-            const filtered = (data as Transaction[]).filter(
-              (d) => !existingIds.has(d.id),
+    (signal?: AbortSignal, page = 1, append = false) =>
+      getCurrentUserTransactions({
+        client,
+        signal,
+        query: {
+          page,
+          limit: transactionsLimit,
+          sort: "createdAt",
+          order: "desc",
+        },
+      })
+        .then(({ data: { data, extra } }) => {
+          if (signal?.aborted) return;
+          setTransactions((previous) => {
+            if (!append) return data;
+            const existingIds = new Set(
+              previous.map((transaction) => transaction.id),
             );
-            return [...prev, ...filtered];
+            return [
+              ...previous,
+              ...data.filter((transaction) => !existingIds.has(transaction.id)),
+            ];
           });
-          setTransactionsPage(page);
-          setTransactionsTotal(
-            (prev) =>
-              extra?.totalCount ??
-              (prev != null
-                ? prev + (data as Transaction[]).length
-                : (data as Transaction[]).length),
-          );
-        } else {
-          setTransactions(data as Transaction[]);
-          setTransactionsPage(page);
-          setTransactionsTotal(
-            extra?.totalCount ?? (Array.isArray(data) ? data.length : null),
-          );
-        }
-        // Debug parsed data
-        // eslint-disable-next-line no-console
-        console.debug(
-          "parsed transactions count:",
-          Array.isArray(data) ? data.length : 0,
-          data?.slice?.(0, 5),
-        );
-      } catch (error) {
-        if (signal?.aborted) return;
-        console.error("Failed to load transactions", error);
-        setErrorMessage("Failed to load transactions.");
-      } finally {
-        setLoadingTransactions(false);
-      }
-    },
+          setTransactionsPage(extra.page.page);
+          setTransactionsTotal(extra.totalCount);
+        })
+        .catch((error) => {
+          if (signal?.aborted) return;
+          console.error("Failed to load transactions", error);
+          setErrorMessage("Failed to load transactions.");
+        })
+        .finally(() => {
+          if (!signal?.aborted) setLoadingTransactions(false);
+        }),
     [client, transactionsLimit],
   );
 
@@ -196,7 +126,7 @@ const AccountPage = () => {
     }
   };
 
-  const TransactionTypeIcon = ({ type }: { type: string }) => {
+  const TransactionTypeIcon = ({ type }: { type: CreditTransactionType }) => {
     switch (type) {
       case "job_fee":
         return <Icon path={mdiFileDocument} size={1} />;
@@ -212,10 +142,13 @@ const AccountPage = () => {
   };
 
   const transactionGroups = (() => {
-    const groups: Array<{ id: string; type: string; items: Transaction[] }> =
-      [];
-    let currentType: string | null = null;
-    let currentItems: Transaction[] = [];
+    const groups: Array<{
+      id: string;
+      type: CreditTransactionType;
+      items: UserTransaction[];
+    }> = [];
+    let currentType: CreditTransactionType | null = null;
+    let currentItems: UserTransaction[] = [];
 
     const flushCurrent = () => {
       if (!currentType || currentItems.length === 0) return;
@@ -229,7 +162,7 @@ const AccountPage = () => {
     };
 
     for (const transaction of transactions) {
-      const nextType = transaction.type ?? "unknown";
+      const nextType = transaction.type;
       const isRenderReward = nextType === "render_reward";
 
       if (isRenderReward) {
@@ -264,12 +197,9 @@ const AccountPage = () => {
     }
 
     getCurrentUser({ client, signal: ac.signal })
-      .then((user) =>
-        setSession({
-          displayName: user.data.displayName,
-          credits: user.data.credits,
-        }),
-      )
+      .then((user) => {
+        if (!ac.signal.aborted) setSession(user.data);
+      })
       .catch((error) => {
         if (ac.signal.aborted) return;
         console.error("Failed to get user", error);
@@ -295,7 +225,6 @@ const AccountPage = () => {
       setErrorMessage(null);
       try {
         const res = await resetNodeToken({ client, path: { id: node.id } });
-        if (!res.data.token) throw new Error("No token returned from response");
         setNodeDialog({ title: "Token reset", token: res.data.token });
       } catch (error) {
         console.error("Failed to reset node token", error);
@@ -318,22 +247,18 @@ const AccountPage = () => {
       const res = await createNode({ client, body: { name } });
       const data = res.data;
 
-      if (data?.id && data.token) {
-        setNodes((prevTokens) => [
-          ...prevTokens,
-          {
-            id: data.id,
-            name,
-            status: "offline",
-            version: null,
-            updateRequired: false,
-            currentSps: null,
-          },
-        ]);
-        setNodeDialog({ title: "Node created", token: data.token });
-      } else {
-        throw new Error("No node or token returned from create node response");
-      }
+      setNodes((previous) => [
+        ...previous,
+        {
+          id: data.id,
+          name,
+          status: "offline",
+          version: null,
+          updateRequired: false,
+          currentSps: null,
+        },
+      ]);
+      setNodeDialog({ title: "Node created", token: data.token });
     } catch (error) {
       console.error("Failed to create node", error);
       throw new Error("Failed to create node.");
@@ -514,13 +439,15 @@ const AccountPage = () => {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() =>
-                          loadTransactions(
+                        onClick={() => {
+                          setLoadingTransactions(true);
+                          setErrorMessage(null);
+                          void loadTransactions(
                             undefined,
                             transactionsPage + 1,
                             true,
-                          )
-                        }
+                          );
+                        }}
                         disabled={loadingTransactions}
                       >
                         {loadingTransactions ? "Loading…" : "Load more history"}

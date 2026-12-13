@@ -120,11 +120,13 @@ export default function SessionProvider({
       logout,
       // eslint-disable-next-line react-hooks/refs
       client: createClient({
+        throwOnError: true,
         auth: getAccessToken,
         baseUrl: apiUrl,
       }),
       // eslint-disable-next-line react-hooks/refs
       publicClient: createClient({
+        throwOnError: true,
         auth: getOptionalAccessToken,
         baseUrl: apiUrl,
       }),

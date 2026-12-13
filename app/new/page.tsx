@@ -6,13 +6,15 @@ import { canvasSizeToDimensions, cleanSceneDescription } from "../new/utils";
 
 import { useSession } from "../../app/auth/components/SessionProvider";
 import type {
+  CreateJobResponse,
+  EstimateJobCostResponse,
   ResourcePackResponse,
-  SkymapFileType,
+  SkyAssetDto,
 } from "../../lib/api-client";
 import {
   createJob,
   estimateJobCost,
-  EstimateJobCostResponse,
+  getCurrentUser,
   getResourcePacks,
   startJob,
 } from "../../lib/api-client";
@@ -20,6 +22,7 @@ import {
 import Link from "next/link";
 import LogPanel, { LogPanelRef } from "../../components/LogPanel";
 import MultiSelect from "../../components/MultiSelect";
+import { getErrorMessage } from "../../lib/api-errors";
 
 // TODO: Add a clear prompt/CTA for users who are not logged in.
 {
@@ -43,6 +46,27 @@ const skyboxFaces = [
   "left",
   "right",
 ] as const;
+
+const skyboxUploadKeys = {
+  top: "skyboxTop",
+  bottom: "skyboxBottom",
+  front: "skyboxFront",
+  back: "skyboxBack",
+  left: "skyboxLeft",
+  right: "skyboxRight",
+} as const satisfies Record<
+  (typeof skyboxFaces)[number],
+  keyof CreateJobResponse["uploadUrls"]
+>;
+
+function getSkyAsset(filename?: string): SkyAssetDto | undefined {
+  if (!filename) return undefined;
+  const type = filename.split(".").at(-1)?.toLowerCase();
+  if (type !== "hdr" && type !== "png" && type !== "jpg") {
+    throw new Error(`Unsupported sky asset format: ${filename}`);
+  }
+  return { type };
+}
 
 function createFileList(...files: File[]): FileList {
   const dataTransfer = new DataTransfer();
@@ -147,7 +171,7 @@ export default function CreateJob() {
   function fetchResourcePacks() {
     getResourcePacks({ client })
       .then((packs) => {
-        setResourcePacks(Array.isArray(packs?.data) ? packs.data : []);
+        setResourcePacks(packs.data);
       })
       .catch((error) => {
         console.error("Failed to fetch resource packs:", error);
@@ -223,8 +247,7 @@ export default function CreateJob() {
   const [userDisplayCredits, setUserDisplayCredits] = useState<number | null>(
     null,
   );
-  const noResourcePacksAvailable =
-    !Array.isArray(resourcePacks) || resourcePacks.length === 0;
+  const noResourcePacksAvailable = resourcePacks.length === 0;
   const resourcePackValidationError =
     showValidation && (noResourcePacksAvailable || texturepack.length === 0);
 
@@ -320,71 +343,18 @@ export default function CreateJob() {
   useEffect(() => {
     if (!client) return;
     const ac: AbortController = new AbortController();
-    import("../../lib/api-client").then(({ getCurrentUser }) => {
-      getCurrentUser({ client, signal: ac!.signal })
-        .then((user) => {
-          const data = user.data;
-          if (data?.credits != null) {
-            setUserDisplayCredits(parseInt(data.credits) / 100000);
-          }
-        })
-        .catch((err) => {
-          if (ac.signal.aborted) return;
-          console.error("Failed to fetch current user for credits", err);
-        });
-    });
+    getCurrentUser({ client, signal: ac.signal })
+      .then(({ data }) => {
+        if (!ac.signal.aborted) {
+          setUserDisplayCredits(Number(data.credits) / 100000);
+        }
+      })
+      .catch((err) => {
+        if (ac.signal.aborted) return;
+        console.error("Failed to fetch current user for credits", err);
+      });
     return () => ac.abort();
   }, [client]);
-
-  const getErrorMessage = (error: unknown): string => {
-    if (!error) return "An unexpected error occurred.";
-
-    if (typeof error === "string") {
-      return error;
-    }
-
-    if (typeof error === "object") {
-      const maybeError = error as {
-        message?: string;
-        error?: string;
-        detail?: string;
-        title?: string;
-        response?: { status?: number; data?: unknown };
-        data?: unknown;
-      };
-
-      const nestedData = maybeError.response?.data ?? maybeError.data;
-      if (typeof nestedData === "string") {
-        return nestedData;
-      }
-
-      if (nestedData && typeof nestedData === "object") {
-        const nested = nestedData as {
-          message?: string;
-          error?: string;
-          detail?: string;
-          title?: string;
-        };
-        return (
-          nested.message ??
-          nested.error ??
-          nested.detail ??
-          nested.title ??
-          "An unexpected error occurred."
-        );
-      }
-
-      return (
-        maybeError.message ??
-        maybeError.error ??
-        maybeError.detail ??
-        maybeError.title ??
-        "An unexpected error occurred."
-      );
-    }
-
-    return "An unexpected error occurred.";
-  };
 
   const handleCreateJob = useCallback(async () => {
     {
@@ -457,14 +427,6 @@ export default function CreateJob() {
     try {
       console.log("Creating job on backend");
 
-      const getExtension = (filename?: string) => {
-        if (filename) {
-          const type = filename?.split(".").at(-1);
-          return { type: type as SkymapFileType };
-        }
-        return undefined;
-      };
-
       const creation_res = await createJob({
         client,
         body: {
@@ -479,26 +441,23 @@ export default function CreateJob() {
             emitterGrid: emitterGridState,
             ...(skyMode === "skybox"
               ? {
-                  skyboxTop: getExtension(skyboxParts.top?.name),
-                  skyboxBottom: getExtension(skyboxParts.bottom?.name),
-                  skyboxLeft: getExtension(skyboxParts.left?.name),
-                  skyboxRight: getExtension(skyboxParts.right?.name),
-                  skyboxFront: getExtension(skyboxParts.front?.name),
-                  skyboxBack: getExtension(skyboxParts.back?.name),
+                  skyboxTop: getSkyAsset(skyboxParts.top?.name),
+                  skyboxBottom: getSkyAsset(skyboxParts.bottom?.name),
+                  skyboxLeft: getSkyAsset(skyboxParts.left?.name),
+                  skyboxRight: getSkyAsset(skyboxParts.right?.name),
+                  skyboxFront: getSkyAsset(skyboxParts.front?.name),
+                  skyboxBack: getSkyAsset(skyboxParts.back?.name),
                 }
               : skyMode === "skymap"
                 ? {
-                    skymap: getExtension(skymap?.name),
+                    skymap: getSkyAsset(skymap?.name),
                   }
                 : {}),
           },
           tipPerTask,
         },
       });
-      const creation_data = creation_res?.data;
-      if (!creation_data) {
-        throw new Error("No data returned from job creation request");
-      }
+      const creation_data = creation_res.data;
       console.log("Job created with ID:", creation_data.id);
       logRef.current?.addLog(
         "Job created with ID " + creation_data.id,
@@ -621,9 +580,7 @@ export default function CreateJob() {
             `skybox-${face}`,
             addUploadTarget(
               `skybox-${face}`,
-              creation_data.uploadUrls[
-                `skybox${face[0].toUpperCase()}${face.substring(1)}`
-              ],
+              creation_data.uploadUrls[skyboxUploadKeys[face]],
             ),
             file,
           );
@@ -646,42 +603,24 @@ export default function CreateJob() {
         "info",
       );
 
-      // Start job after upload
-      try {
-        console.log("Starting job ", creation_data.id);
-        logRef.current?.addLog("Starting Job ", "info");
+      // Keep the HTTP response so the documented 409 can be handled explicitly.
+      logRef.current?.addLog("Starting Job", "info");
+      const result = await startJob({
+        client,
+        path: { id: creation_data.id },
+        throwOnError: false,
+      });
 
-        const res = await startJob({
-          client,
-          path: {
-            id: creation_data.id,
-          },
-        });
-
-        console.log("Response:", res);
-
-        if (res.response.status === 202) {
-          console.log("Job queued successfully");
-          logRef.current?.addLog("Job queued successfully", "success");
-          shouldRedirectToJobs = true;
-        }
-      } catch (err: any) {
-        console.error("Failed:", err);
-        const errorMessage = getErrorMessage(err);
-        const errorStatus = Number(err?.status ?? err?.response?.status ?? 0);
-
-        setStartJobError(
-          errorStatus === 409
+      if (result.response?.ok) {
+        logRef.current?.addLog("Job queued successfully", "success");
+        shouldRedirectToJobs = true;
+      } else {
+        const message =
+          result.response?.status === 409
             ? "The job is not a draft or required scene files are missing."
-            : errorMessage,
-        );
-
-        logRef.current?.addLog(
-          errorStatus === 409
-            ? "The job is not a draft or required scene files are missing."
-            : `Starting Job failed: ${errorMessage}`,
-          "error",
-        );
+            : getErrorMessage(result.error);
+        setStartJobError(message);
+        logRef.current?.addLog(`Starting Job failed: ${message}`, "error");
       }
     } catch (e) {
       const message = getErrorMessage(e);
@@ -733,6 +672,7 @@ export default function CreateJob() {
       try {
         const res = await estimateJobCost({
           client,
+          signal: ac.signal,
           body: {
             width: canvasWidth,
             height: canvasHeight,
@@ -743,11 +683,8 @@ export default function CreateJob() {
         if (ac.signal.aborted) {
           return;
         }
-        const data = res.data;
-        if (data) {
-          setEstimate(data);
-        }
-      } catch (err: any) {
+        setEstimate(res.data);
+      } catch (err) {
         if (ac.signal.aborted) {
           return;
         }

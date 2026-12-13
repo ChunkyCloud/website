@@ -5,8 +5,6 @@ import { useEffect, useState } from "react";
 import { useSession } from "../../app/auth/components/SessionProvider";
 import { getCurrentUser } from "../../lib/api-client";
 
-import type { UserResponse } from "../../lib/api-client";
-
 const LoginButton = () => {
   const { isLoggedIn, client } = useSession();
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -23,7 +21,8 @@ const LoginButton = () => {
 
     getCurrentUser({ client, signal: ac.signal })
       .then((user) => {
-        const data = user.data as UserResponse;
+        if (ac.signal.aborted) return;
+        const data = user.data;
         setAvatarUrl(data.avatarUrl ?? null);
 
         setCredits(

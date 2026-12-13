@@ -17,6 +17,7 @@ import Link from "next/link";
 import DownloadModal from "../../../components/Job/DownloadModal";
 import getStatusTag from "../../../components/Job/getStatusTag";
 import { DurationCounter } from "./DurationCounter";
+import { getErrorMessage } from "../../../lib/api-errors";
 
 interface JobDetailsProps {
   id: number;
@@ -80,7 +81,7 @@ const JobDetails = ({
         path: { id },
       });
 
-      const jobItem = fetchedJob.data; // TODO check type
+      const jobItem = fetchedJob.data;
       setJob(jobItem);
 
       if (jobItem.status === "completed") {
@@ -103,9 +104,7 @@ const JobDetails = ({
         path: { id },
       });
 
-      if (result.data) {
-        setTiles(result.data);
-      }
+      setTiles(result.data);
     } catch (err) {
       console.error("Failed to fetch tiles:", err);
     }
@@ -137,15 +136,10 @@ const JobDetails = ({
         throwOnError: false,
       });
 
-      if (result.error) {
-        const errorMessage =
-          typeof result.error === "object" &&
-          result.error !== null &&
-          "message" in result.error &&
-          typeof (result.error as { message?: unknown }).message === "string"
-            ? (result.error as { message: string }).message
-            : "Unable to abort the job.";
-        setActionError(errorMessage);
+      if (!result.response?.ok) {
+        setActionError(
+          getErrorMessage(result.error, "Unable to abort the job."),
+        );
         return;
       }
 

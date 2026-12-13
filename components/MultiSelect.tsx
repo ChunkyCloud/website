@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { DndContext, closestCenter } from "@dnd-kit/core";
+import type { DragEndEvent } from "@dnd-kit/core";
 
 import {
   arrayMove,
@@ -107,7 +108,7 @@ export default function MultiSelect({
       return;
     }
 
-    setSelected(Array.isArray(value) ? value : []);
+    setSelected(value);
   }, [value]);
 
   useEffect(() => {
@@ -146,7 +147,7 @@ export default function MultiSelect({
     update(selected.filter((p) => p.id !== id));
   }
 
-  function handleDragEnd(event: any) {
+  function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
 
     if (!over || active.id === over.id) {
