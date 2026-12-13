@@ -35,6 +35,7 @@ const AccountPage = () => {
   const [nodeDialog, setNodeDialog] = useState<{
     title: string;
     token?: string;
+    resetNode?: UserNodeResponse;
   } | null>(null);
   const [savingNode, setSavingNode] = useState(false);
   const [transactions, setTransactions] = useState<UserTransaction[]>([]);
@@ -214,21 +215,16 @@ const AccountPage = () => {
 
   const handleTokenReset = useCallback(
     async (node: UserNodeResponse) => {
-      if (
-        !window.confirm(
-          `Reset the token for “${node.name || `Node ${node.id}`}”? The current token will stop working. You’ll need to update your render node with the new token.`,
-        )
-      )
-        return;
-
       setSavingNode(true);
-      setErrorMessage(null);
       try {
         const res = await resetNodeToken({ client, path: { id: node.id } });
-        setNodeDialog({ title: "Token reset", token: res.data.token });
+        setNodeDialog({
+          title: `Token reset for “${node.name || `Node ${node.id}`}”`,
+          token: res.data.token,
+        });
       } catch (error) {
         console.error("Failed to reset node token", error);
-        setErrorMessage("Failed to reset node token.");
+        throw new Error("Failed to reset node token.");
       } finally {
         setSavingNode(false);
       }
@@ -594,7 +590,12 @@ const AccountPage = () => {
                           <button
                             type="button"
                             className="btn btn-ghost btn-xs"
-                            onClick={() => handleTokenReset(token)}
+                            onClick={() =>
+                              setNodeDialog({
+                                title: "Reset token?",
+                                resetNode: token,
+                              })
+                            }
                             disabled={savingNode}
                           >
                             Reset token
@@ -624,8 +625,10 @@ const AccountPage = () => {
         <NodeDialog
           title={nodeDialog.title}
           token={nodeDialog.token}
+          resetNode={nodeDialog.resetNode}
           saving={savingNode}
           onCreate={handleCreateNodeToken}
+          onReset={handleTokenReset}
           onClose={() => setNodeDialog(null)}
         />
       )}

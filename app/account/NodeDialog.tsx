@@ -1,20 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { UserNodeResponse } from "../../lib/api-client";
 
 type NodeDialogProps = {
   title: string;
   token?: string;
+  resetNode?: UserNodeResponse;
   saving: boolean;
   onCreate: (name: string) => Promise<void>;
+  onReset: (node: UserNodeResponse) => Promise<void>;
   onClose: () => void;
 };
 
 export default function NodeDialog({
   title,
   token,
+  resetNode,
   saving,
   onCreate,
+  onReset,
   onClose,
 }: NodeDialogProps) {
   const [name, setName] = useState("");
@@ -209,6 +214,51 @@ export default function NodeDialog({
               </button>
             </div>
           </>
+        ) : resetNode ? (
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (saving) return;
+              setSnackbar(null);
+              try {
+                await onReset(resetNode);
+              } catch {
+                showSnackbar(
+                  "Failed to reset node token. Please try again.",
+                  false,
+                );
+              }
+            }}
+          >
+            <p
+              id="node-dialog-description"
+              className="mt-3 text-sm leading-relaxed text-gray-300"
+            >
+              Reset the token for{" "}
+              <strong className="text-white">
+                {resetNode.name || `Node ${resetNode.id}`}
+              </strong>
+              ? The current token will stop working. You will need to update
+              your render node with the new token to reconnect it.
+            </p>
+            <div className="modal-action">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={saving}
+                onClick={onClose}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving}
+              >
+                {saving ? "Resetting…" : "Reset token"}
+              </button>
+            </div>
+          </form>
         ) : (
           <form
             onSubmit={async (event) => {
