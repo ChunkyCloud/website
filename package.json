@@ -18,12 +18,14 @@
     "@mdi/js": "^7.4.47",
     "@mdi/react": "^1.6.1",
     "cors": "^2.8.6",
+    "daisyui": "^5.5.20",
     "jsonwebtoken": "^9.0.3",
-    "next": "^16.2.11",
+    "next": "^16.5.1",
     "prop-types": "15.8.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "tailwindcss": "^4.3.0"
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "0.99.0",
@@ -34,11 +36,9 @@
     "@types/node": "25.0.3",
     "@types/react": "19.2.7",
     "autoprefixer": "^10.5.0",
-    "daisyui": "^5.5.20",
     "eslint": "^10.13.0",
     "eslint-config-next": "^16.4.2",
-    "postcss": "^8.5.15",
-    "tailwindcss": "^4.3.0",
+    "postcss": "^8.5.35",
     "typescript": "5.9.3"
   }
 }
