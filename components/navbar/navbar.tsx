@@ -27,7 +27,7 @@ const NavBar = () => {
           </div>
           <ul
             tabIndex={0}
-            className="menu menu-lg dropdown-content bg-base-100 rounded-box z-1 mt-3 w-150 p-2 shadow"
+            className="menu menu-lg dropdown-content bg-base-100 rounded-box z-1 mt-3 w-56 max-w-[calc(100vw-2rem)] p-2 shadow"
           >
             <li>
               <Link href="/">Home</Link>
