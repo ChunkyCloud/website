@@ -245,7 +245,7 @@ export default function Stats({ initialStats = defaultStats }: StatsProps) {
     });
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
+    <div className="w-full min-w-0 p-6 max-w-5xl mx-auto">
       <h1 className="mb-6 text-2xl font-bold tracking-tight text-base-content sm:text-3xl">
         Statistics
       </h1>
